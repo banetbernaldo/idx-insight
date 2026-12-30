@@ -1,0 +1,1 @@
+# Daily Reports\n\nAutomatically generated weekday market reports are saved here.\n
