@@ -29,7 +29,8 @@ jobs:
       - name: Install dependencies
         run: pip install -r idx_insight_app/requirements.txt
       - name: Generate daily report
-        run: python idx_insight_app/daily_report.py
+        working-directory: idx_insight_app
+        run: python daily_report.py
       - name: Commit report
         run: |
           git config user.name "github-actions[bot]"
