@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: idx-insight
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /_stcore/health
+    autoDeploy: true
