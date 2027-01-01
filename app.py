@@ -1,312 +1,792 @@
 from __future__ import annotations
 
 from datetime import datetime
-from zoneinfo import ZoneInfo
+from typing import Any
 from urllib.parse import quote_plus
+from zoneinfo import ZoneInfo
 
 import feedparser
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import streamlit as st
 import yfinance as yf
 from streamlit_autorefresh import st_autorefresh
 
 TZ = ZoneInfo("Asia/Jakarta")
-WATCHLIST = ["BBCA.JK", "BBRI.JK", "BMRI.JK", "BBNI.JK", "TLKM.JK", "ASII.JK", "ICBP.JK", "ANTM.JK", "GOTO.JK", "BRIS.JK", "UNVR.JK", "PTBA.JK"]
-NAMES = {"BBCA.JK":"Bank Central Asia","BBRI.JK":"Bank Rakyat Indonesia","BMRI.JK":"Bank Mandiri","BBNI.JK":"Bank Negara Indonesia","TLKM.JK":"Telkom Indonesia","ASII.JK":"Astra International","ICBP.JK":"Indofood CBP","ANTM.JK":"Aneka Tambang","GOTO.JK":"GoTo Gojek Tokopedia","BRIS.JK":"Bank Syariah Indonesia","UNVR.JK":"Unilever Indonesia","PTBA.JK":"Bukit Asam"}
+WATCHLIST = (
+    "BBCA.JK", "BBRI.JK", "BMRI.JK", "BBNI.JK", "TLKM.JK", "ASII.JK",
+    "ICBP.JK", "ANTM.JK", "GOTO.JK", "BRIS.JK", "UNVR.JK", "PTBA.JK",
+)
+NAMES = {
+    "BBCA.JK": "Bank Central Asia",
+    "BBRI.JK": "Bank Rakyat Indonesia",
+    "BMRI.JK": "Bank Mandiri",
+    "BBNI.JK": "Bank Negara Indonesia",
+    "TLKM.JK": "Telkom Indonesia",
+    "ASII.JK": "Astra International",
+    "ICBP.JK": "Indofood CBP",
+    "ANTM.JK": "Aneka Tambang",
+    "GOTO.JK": "GoTo Gojek Tokopedia",
+    "BRIS.JK": "Bank Syariah Indonesia",
+    "UNVR.JK": "Unilever Indonesia",
+    "PTBA.JK": "Bukit Asam",
+}
+PERIODS = {
+    "1B": "1mo",
+    "3B": "3mo",
+    "6B": "6mo",
+    "1T": "1y",
+    "2T": "2y",
+    "5T": "5y",
+}
 
-st.set_page_config(page_title="IDX Insight — Market Intelligence", page_icon="◈", layout="wide", initial_sidebar_state="expanded")
-st.markdown("""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
-:root{--ink:#17231f;--muted:#78857f;--line:#e8eeea;--green:#087e5b;--green2:#e8f5ef;--canvas:#f7f9f7;--red:#c45151}
-html,body,[class*="css"]{font-family:'DM Sans',sans-serif;color:var(--ink)}
-.stApp{background:var(--canvas)}
-.block-container{max-width:1500px;padding:2rem 2.5rem 3rem}
-h1,h2,h3{font-family:'Manrope',sans-serif;letter-spacing:-.045em;color:var(--ink)}
-h1{font-size:2rem!important;font-weight:800!important}
-h2{font-size:1.35rem!important;font-weight:750!important}
-h3{font-size:1.05rem!important;font-weight:700!important}
-[data-testid="stSidebar"]{background:#fff;border-right:1px solid var(--line)}
-[data-testid="stSidebar"] .block-container{padding:1.6rem 1.1rem}
-[data-testid="stSidebar"] [data-testid="stRadio"] label{font-weight:600;font-size:.92rem;padding:.22rem 0}
-[data-testid="stMetric"]{background:#fff;border:1px solid var(--line);padding:17px 18px;border-radius:15px;box-shadow:0 2px 10px rgba(21,50,36,.025)}
-[data-testid="stMetricLabel"]{font-size:.78rem!important;color:#7c8982!important;font-weight:600}
-[data-testid="stMetricValue"]{font-family:'Manrope',sans-serif;font-weight:800;color:var(--ink);font-size:1.55rem}
-[data-testid="stMetricDelta"]{font-size:.8rem}
-[data-testid="stDataFrame"]{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff}
-.stButton button{border-radius:10px;font-weight:650}
-.stTextInput input,.stSelectbox div[data-baseweb="select"]>div,.stNumberInput input{border-radius:10px}
-hr{border-color:var(--line)!important}
-section[data-testid="stMain"]>div{padding-top:0}
-.brand{font-family:'Manrope',sans-serif;font-weight:800;font-size:1.3rem;letter-spacing:-.07em;color:#17231f}
-.brand em{font-style:normal;color:#07845d}
-.eyebrow{font-size:.68rem;letter-spacing:.13em;font-weight:800;color:#87948d;text-transform:uppercase}
-.page-title{font-family:'Manrope',sans-serif;font-size:1.95rem;font-weight:800;letter-spacing:-.06em;color:#17231f;margin:.12rem 0 .25rem}
-.subline{color:#87928c;font-size:.86rem}
-.panel{background:#fff;border:1px solid #e8eeea;border-radius:17px;padding:19px 21px;box-shadow:0 3px 16px rgba(22,49,36,.025)}
-.panel-title{font-family:'Manrope',sans-serif;font-weight:750;font-size:1rem;color:#17231f}
-.small-muted{color:#89958e;font-size:.76rem}
-.market-pill{display:inline-block;background:#e8f5ef;color:#087e5b;border-radius:99px;padding:5px 10px;font-size:.7rem;font-weight:700}
-.status-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#0a9b6b;margin-right:6px}
-.stock-symbol{font-family:'Manrope',sans-serif;font-weight:800;color:#17231f}
-.stock-name{font-size:.75rem;color:#8a968f}
-.news-title{font-weight:650;line-height:1.45;color:#24332c}
-div[data-testid="stTabs"] button{font-weight:650}
-footer{visibility:hidden}
-</style>
-""", unsafe_allow_html=True)
+st.set_page_config(
+    page_title="IDX Insight",
+    page_icon="📈",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 
-def now():
+# Keep styling restrained. Most of the interface uses native Streamlit elements.
+st.markdown(
+    """
+    <style>
+    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+    :root {
+        --ink: #17231f;
+        --muted: #74817a;
+        --line: #e7ece8;
+        --surface: #ffffff;
+        --canvas: #f6f8f6;
+        --green: #07845d;
+        --red: #c6535c;
+    }
+    html, body, [class*="css"] { font-family: 'DM Sans', sans-serif; }
+    .stApp { background: var(--canvas); color: var(--ink); }
+    .block-container { max-width: 1540px; padding: 1.35rem 2.2rem 2.6rem; }
+    [data-testid="stSidebar"] { background: #fff; border-right: 1px solid var(--line); }
+    [data-testid="stSidebar"] .block-container { padding: 1.35rem 1rem; }
+    [data-testid="stSidebar"] [data-testid="stRadio"] label { font-weight: 600; }
+    h1, h2, h3 { color: var(--ink); letter-spacing: -0.035em; }
+    h1 { font-size: 1.9rem !important; font-weight: 750 !important; }
+    h2 { font-size: 1.25rem !important; font-weight: 700 !important; }
+    h3 { font-size: 1rem !important; font-weight: 700 !important; }
+    p, label, .stMarkdown { color: var(--ink); }
+    [data-testid="stMetric"] { padding: .35rem 0 .15rem; }
+    [data-testid="stMetricLabel"] { color: var(--muted) !important; font-size: .78rem !important; font-weight: 600; }
+    [data-testid="stMetricValue"] { color: var(--ink); font-family: 'IBM Plex Mono', monospace; font-size: 1.55rem; font-weight: 600; letter-spacing: -.045em; }
+    [data-testid="stMetricDelta"] { font-size: .78rem; font-weight: 600; }
+    [data-testid="stDataFrame"] { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
+    .stButton button, .stDownloadButton button { border-radius: 8px; font-weight: 600; }
+    .stTextInput input, .stSelectbox div[data-baseweb="select"] > div, .stNumberInput input { border-radius: 8px; }
+    div[data-testid="stTabs"] button { font-weight: 600; }
+    hr { border-color: var(--line) !important; }
+    .idx-brand { font-family: 'DM Sans', sans-serif; font-size: 1.24rem; font-weight: 800; letter-spacing: -.07em; color: #17231f; }
+    .idx-brand span { color: #07845d; }
+    .idx-kicker { color: #7c8982; text-transform: uppercase; letter-spacing: .12em; font-size: .66rem; font-weight: 700; }
+    .idx-note { color: #7c8982; font-size: .76rem; }
+    .idx-divider { height: 1px; background: var(--line); margin: .6rem 0 1rem; }
+    @media (max-width: 900px) {
+      .block-container { padding: 1rem 1rem 2rem; }
+      [data-testid="stMetricValue"] { font-size: 1.25rem; }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+def now() -> datetime:
     return datetime.now(TZ)
 
+
 def symbol_of(value: str) -> str:
-    s = (value or "").strip().upper().replace(" ", "")
-    if not s: return "BBCA.JK"
-    return s if s.startswith("^") or "." in s else s + ".JK"
+    symbol = (value or "").strip().upper().replace(" ", "")
+    if not symbol:
+        return "BBCA.JK"
+    if symbol.startswith("^") or "." in symbol:
+        return symbol
+    return f"{symbol}.JK"
+
+
+def fmt(value: Any, digits: int = 2) -> str:
+    if value is None or pd.isna(value):
+        return "—"
+    return f"{float(value):,.{digits}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def rupiah(value: Any, digits: int = 0) -> str:
+    if value is None or pd.isna(value):
+        return "—"
+    return f"Rp {fmt(value, digits)}"
+
+
+def ts_text(value: Any) -> str:
+    timestamp = pd.Timestamp(value)
+    timestamp = timestamp.tz_localize(TZ) if timestamp.tzinfo is None else timestamp.tz_convert(TZ)
+    return timestamp.strftime("%d %b %Y, %H:%M WIB")
+
 
 @st.cache_data(ttl=600, show_spinner=False)
 def daily_data(symbol: str, period: str = "1y") -> pd.DataFrame:
     try:
-        df = yf.Ticker(symbol).history(period=period, interval="1d", auto_adjust=False, actions=False)
-        if isinstance(df.columns, pd.MultiIndex): df.columns = [c[0] for c in df.columns]
-        return df.dropna(subset=["Close"]) if not df.empty else pd.DataFrame()
-    except Exception: return pd.DataFrame()
+        frame = yf.Ticker(symbol).history(
+            period=period, interval="1d", auto_adjust=False, actions=False
+        )
+        if isinstance(frame.columns, pd.MultiIndex):
+            frame.columns = [column[0] for column in frame.columns]
+        if frame.empty or "Close" not in frame:
+            return pd.DataFrame()
+        return frame.dropna(subset=["Close"])
+    except Exception:
+        return pd.DataFrame()
 
-@st.cache_data(ttl=60, show_spinner=False)
+
+@st.cache_data(ttl=90, show_spinner=False)
 def intraday_data(symbol: str) -> pd.DataFrame:
     try:
-        df = yf.Ticker(symbol).history(period="1d", interval="1m", auto_adjust=False, actions=False, prepost=False)
-        if isinstance(df.columns, pd.MultiIndex): df.columns = [c[0] for c in df.columns]
-        return df.dropna(subset=["Close"]) if not df.empty else pd.DataFrame()
-    except Exception: return pd.DataFrame()
+        frame = yf.Ticker(symbol).history(
+            period="1d", interval="1m", auto_adjust=False,
+            actions=False, prepost=False,
+        )
+        if isinstance(frame.columns, pd.MultiIndex):
+            frame.columns = [column[0] for column in frame.columns]
+        if frame.empty or "Close" not in frame:
+            return pd.DataFrame()
+        return frame.dropna(subset=["Close"])
+    except Exception:
+        return pd.DataFrame()
+
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def company_info(symbol: str) -> dict:
     try:
-        data = yf.Ticker(symbol).get_info()
-        return data if isinstance(data, dict) else {}
-    except Exception: return {}
+        result = yf.Ticker(symbol).get_info()
+        return result if isinstance(result, dict) else {}
+    except Exception:
+        return {}
+
 
 @st.cache_data(ttl=900, show_spinner=False)
 def news_items(query: str, limit: int = 15) -> list[dict]:
-    url = "https://news.google.com/rss/search?q=" + quote_plus(query) + "&hl=id&gl=ID&ceid=ID:id"
+    url = (
+        "https://news.google.com/rss/search?q="
+        + quote_plus(query)
+        + "&hl=id&gl=ID&ceid=ID:id"
+    )
     try:
         feed = feedparser.parse(url)
-        return [{"title":e.get("title","Tanpa judul"),"link":e.get("link",""),"published":e.get("published","Waktu tidak tersedia"),"source":e.get("source",{}).get("title","Google News")} for e in feed.entries[:limit]]
-    except Exception: return []
+        items = []
+        for entry in feed.entries[:limit]:
+            source = entry.get("source", {})
+            items.append(
+                {
+                    "title": entry.get("title", "Tanpa judul"),
+                    "link": entry.get("link", ""),
+                    "published": entry.get("published", "Waktu tidak tersedia"),
+                    "source": source.get("title", "Google News") if isinstance(source, dict) else "Google News",
+                }
+            )
+        return items
+    except Exception:
+        return []
 
-def indicators(df: pd.DataFrame) -> pd.DataFrame:
-    x = df.copy()
-    x["SMA20"] = x["Close"].rolling(20).mean()
-    x["SMA50"] = x["Close"].rolling(50).mean()
-    d = x["Close"].diff()
-    gain = d.clip(lower=0).ewm(alpha=1/14, min_periods=14, adjust=False).mean()
-    loss = (-d.clip(upper=0)).ewm(alpha=1/14, min_periods=14, adjust=False).mean()
-    rs = gain / loss.replace(0, np.nan)
-    x["RSI14"] = 100 - 100/(1+rs)
-    x.loc[(loss == 0) & (gain > 0), "RSI14"] = 100
-    x.loc[(loss == 0) & (gain == 0), "RSI14"] = 50
-    e12 = x["Close"].ewm(span=12, adjust=False).mean()
-    e26 = x["Close"].ewm(span=26, adjust=False).mean()
-    x["MACD"] = e12 - e26
-    x["SIGNAL"] = x["MACD"].ewm(span=9, adjust=False).mean()
-    return x
 
-def fmt(value, digits=2):
-    if value is None or pd.isna(value): return "—"
-    return f"{value:,.{digits}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+def indicators(frame: pd.DataFrame) -> pd.DataFrame:
+    data = frame.copy()
+    data["SMA20"] = data["Close"].rolling(20).mean()
+    data["SMA50"] = data["Close"].rolling(50).mean()
 
-def ts_text(value):
-    t = pd.Timestamp(value)
-    t = t.tz_localize(TZ) if t.tzinfo is None else t.tz_convert(TZ)
-    return t.strftime("%d %b %Y · %H:%M WIB")
+    delta = data["Close"].diff()
+    gains = delta.clip(lower=0).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
+    losses = (-delta.clip(upper=0)).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
+    relative_strength = gains / losses.replace(0, np.nan)
+    data["RSI14"] = 100 - 100 / (1 + relative_strength)
+    data.loc[(losses == 0) & (gains > 0), "RSI14"] = 100
+    data.loc[(losses == 0) & (gains == 0), "RSI14"] = 50
 
-def price_summary(daily: pd.DataFrame, intra: pd.DataFrame):
-    if not intra.empty:
-        x = intra.sort_index(); last = x.iloc[-1]; t = pd.Timestamp(x.index[-1])
-        t = t.tz_localize(TZ) if t.tzinfo is None else t.tz_convert(TZ)
-        prev = np.nan
+    ema12 = data["Close"].ewm(span=12, adjust=False).mean()
+    ema26 = data["Close"].ewm(span=26, adjust=False).mean()
+    data["MACD"] = ema12 - ema26
+    data["SIGNAL"] = data["MACD"].ewm(span=9, adjust=False).mean()
+    return data
+
+
+def price_summary(daily: pd.DataFrame, intraday: pd.DataFrame) -> dict | None:
+    if not intraday.empty:
+        frame = intraday.sort_index()
+        latest = frame.iloc[-1]
+        observed_at = pd.Timestamp(frame.index[-1])
+        observed_at = (
+            observed_at.tz_localize(TZ)
+            if observed_at.tzinfo is None
+            else observed_at.tz_convert(TZ)
+        )
+
+        previous_close = np.nan
         if not daily.empty:
-            dd = daily.sort_index(); lastd = pd.Timestamp(dd.index[-1])
-            lastd = lastd.tz_localize(TZ) if lastd.tzinfo is None else lastd.tz_convert(TZ)
-            prev = float(dd.iloc[-2]["Close"] if lastd.date() == t.date() and len(dd)>1 else dd.iloc[-1]["Close"])
-        close = float(last["Close"])
-        return {"price":close,"prev":prev,"change":close-prev if pd.notna(prev) else np.nan,"pct":(close/prev-1)*100 if pd.notna(prev) and prev else np.nan,"time":t,"high":float(x["High"].max()),"low":float(x["Low"].min()),"volume":float(x["Volume"].fillna(0).sum()),"source":"Yahoo Finance · intraday 1 menit (dapat tertunda)"}
+            history = daily.sort_index()
+            last_daily_at = pd.Timestamp(history.index[-1])
+            last_daily_at = (
+                last_daily_at.tz_localize(TZ)
+                if last_daily_at.tzinfo is None
+                else last_daily_at.tz_convert(TZ)
+            )
+            previous_close = float(
+                history.iloc[-2]["Close"]
+                if last_daily_at.date() == observed_at.date() and len(history) > 1
+                else history.iloc[-1]["Close"]
+            )
+
+        price = float(latest["Close"])
+        change = price - previous_close if pd.notna(previous_close) else np.nan
+        change_pct = (
+            (price / previous_close - 1) * 100
+            if pd.notna(previous_close) and previous_close
+            else np.nan
+        )
+        return {
+            "price": price,
+            "previous": previous_close,
+            "change": change,
+            "pct": change_pct,
+            "time": observed_at,
+            "high": float(frame["High"].max()),
+            "low": float(frame["Low"].min()),
+            "volume": float(frame["Volume"].fillna(0).sum()),
+            "source": "Yahoo Finance · intraday 1 menit (dapat tertunda)",
+        }
+
     if not daily.empty:
-        x = daily.dropna(subset=["Close"]).sort_index(); last = x.iloc[-1]
-        prev = float(x.iloc[-2]["Close"] if len(x)>1 else last["Close"])
-        return {"price":float(last["Close"]),"prev":prev,"change":float(last["Close"])-prev,"pct":(float(last["Close"])/prev-1)*100 if prev else np.nan,"time":x.index[-1],"high":float(last.get("High",np.nan)),"low":float(last.get("Low",np.nan)),"volume":float(last.get("Volume",np.nan)),"source":"Yahoo Finance · penutupan harian (fallback)"}
+        frame = daily.dropna(subset=["Close"]).sort_index()
+        latest = frame.iloc[-1]
+        previous_close = float(
+            frame.iloc[-2]["Close"] if len(frame) > 1 else latest["Close"]
+        )
+        price = float(latest["Close"])
+        change = price - previous_close
+        return {
+            "price": price,
+            "previous": previous_close,
+            "change": change,
+            "pct": (change / previous_close * 100) if previous_close else np.nan,
+            "time": frame.index[-1],
+            "high": float(latest.get("High", np.nan)),
+            "low": float(latest.get("Low", np.nan)),
+            "volume": float(latest.get("Volume", np.nan)),
+            "source": "Yahoo Finance · penutupan harian (fallback)",
+        }
     return None
 
-def chart(df, symbol, height=430):
-    x = indicators(df).tail(180)
-    fig = go.Figure()
-    fig.add_trace(go.Candlestick(x=x.index,open=x["Open"],high=x["High"],low=x["Low"],close=x["Close"],name="Harga",increasing_line_color="#07845d",decreasing_line_color="#d65b61",increasing_fillcolor="#07845d",decreasing_fillcolor="#d65b61"))
-    fig.add_trace(go.Scatter(x=x.index,y=x["SMA20"],name="SMA 20",line=dict(color="#e5a33b",width=1.5)))
-    fig.add_trace(go.Scatter(x=x.index,y=x["SMA50"],name="SMA 50",line=dict(color="#6685c7",width=1.5)))
-    fig.update_layout(height=height,margin=dict(l=8,r=12,t=12,b=8),xaxis_rangeslider_visible=False,hovermode="x unified",legend=dict(orientation="h",y=1.08,x=0),template="plotly_white",paper_bgcolor="rgba(0,0,0,0)",plot_bgcolor="#fff",font=dict(family="DM Sans",color="#66736c",size=11))
-    fig.update_xaxes(showgrid=False,zeroline=False,linecolor="#edf1ee")
-    fig.update_yaxes(showgrid=True,gridcolor="#f0f3f0",zeroline=False,side="right")
-    return fig
 
-def page_header(kicker, title, description):
-    st.markdown(f'<div class="eyebrow">{kicker}</div><div class="page-title">{title}</div><div class="subline">{description}</div>', unsafe_allow_html=True)
+@st.cache_data(ttl=180, show_spinner=False)
+def market_snapshot(symbols: tuple[str, ...]) -> pd.DataFrame:
+    rows = []
+    for symbol in symbols:
+        summary = price_summary(daily_data(symbol, "5d"), intraday_data(symbol))
+        if summary:
+            rows.append(
+                {
+                    "Kode": symbol.replace(".JK", ""),
+                    "Emiten": NAMES.get(symbol, symbol),
+                    "Harga": summary["price"],
+                    "Perubahan": summary["change"],
+                    "Perubahan (%)": summary["pct"],
+                    "Waktu": ts_text(summary["time"]),
+                }
+            )
+    return pd.DataFrame(rows)
 
-def metric_card(label, value, delta=None, positive=True):
-    delta_html = ""
-    if delta is not None:
-        color = "#07845d" if positive else "#c45151"
-        delta_html = f'<div style="font-size:.78rem;font-weight:700;color:{color};margin-top:7px">{delta}</div>'
-    st.markdown(f'<div class="panel" style="padding:17px 18px"><div class="small-muted" style="font-weight:650">{label}</div><div style="font-family:Manrope,sans-serif;font-size:1.55rem;font-weight:800;letter-spacing:-.045em;margin-top:5px">{value}</div>{delta_html}</div>', unsafe_allow_html=True)
 
-# Sidebar
-with st.sidebar:
-    st.markdown('<div class="brand">IDX <em>INSIGHT</em></div>', unsafe_allow_html=True)
-    st.markdown('<div class="small-muted" style="margin:3px 0 24px">Market intelligence, made clear.</div>', unsafe_allow_html=True)
-    st.markdown('<div class="eyebrow">Workspace</div>', unsafe_allow_html=True)
-    menu = st.radio("Navigasi", ["Ringkasan Pasar","Analisis Saham","Watchlist","Berita","Kalkulator Portofolio"], label_visibility="collapsed")
-    st.markdown("---")
-    st.markdown('<div class="eyebrow">Preferensi data</div>', unsafe_allow_html=True)
-    period_label = st.selectbox("Rentang grafik",["1 bulan","3 bulan","6 bulan","1 tahun","2 tahun","5 tahun"],index=3)
-    period = {"1 bulan":"1mo","3 bulan":"3mo","6 bulan":"6mo","1 tahun":"1y","2 tahun":"2y","5 tahun":"5y"}[period_label]
-    refresh = st.toggle("Refresh otomatis · 60 dtk", True)
-    if st.button("↻  Segarkan data",use_container_width=True):
-        st.cache_data.clear(); st.rerun()
-    st.markdown("---")
-    st.markdown('<div class="small-muted">DATA SOURCE</div><div style="font-size:.84rem;font-weight:700;margin-top:4px">Yahoo Finance</div><div class="small-muted">Bukan feed resmi Bursa Efek Indonesia.</div>',unsafe_allow_html=True)
-    st.markdown('<div style="height:20px"></div><div class="small-muted">IDX INSIGHT · BETA 1.1</div>',unsafe_allow_html=True)
+def price_chart(frame: pd.DataFrame, height: int = 430) -> go.Figure:
+    data = indicators(frame).tail(180)
+    figure = make_subplots(
+        rows=2,
+        cols=1,
+        shared_xaxes=True,
+        vertical_spacing=0.035,
+        row_heights=[0.78, 0.22],
+    )
+    figure.add_trace(
+        go.Candlestick(
+            x=data.index,
+            open=data["Open"],
+            high=data["High"],
+            low=data["Low"],
+            close=data["Close"],
+            name="Harga",
+            increasing_line_color="#0b9670",
+            decreasing_line_color="#d45b65",
+            increasing_fillcolor="#0b9670",
+            decreasing_fillcolor="#d45b65",
+        ),
+        row=1,
+        col=1,
+    )
+    figure.add_trace(
+        go.Scatter(
+            x=data.index, y=data["SMA20"], name="SMA 20",
+            line=dict(color="#d39a3d", width=1.35),
+        ),
+        row=1,
+        col=1,
+    )
+    figure.add_trace(
+        go.Scatter(
+            x=data.index, y=data["SMA50"], name="SMA 50",
+            line=dict(color="#6d88bd", width=1.35),
+        ),
+        row=1,
+        col=1,
+    )
+    volume_colors = np.where(data["Close"] >= data["Open"], "#9dcbb9", "#e5a5aa")
+    figure.add_trace(
+        go.Bar(
+            x=data.index,
+            y=data.get("Volume", pd.Series(index=data.index, dtype=float)),
+            marker_color=volume_colors,
+            name="Volume",
+            showlegend=False,
+            opacity=0.85,
+        ),
+        row=2,
+        col=1,
+    )
+    figure.update_layout(
+        height=height,
+        margin=dict(l=8, r=8, t=18, b=8),
+        template="plotly_white",
+        paper_bgcolor="#ffffff",
+        plot_bgcolor="#ffffff",
+        hovermode="x unified",
+        xaxis_rangeslider_visible=False,
+        legend=dict(orientation="h", y=1.04, x=0, font=dict(size=10)),
+        font=dict(family="DM Sans, sans-serif", color="#65736b", size=11),
+        bargap=0.15,
+    )
+    figure.update_xaxes(showgrid=False, zeroline=False, linecolor="#edf1ed")
+    figure.update_yaxes(
+        showgrid=True, gridcolor="#f0f3f0", zeroline=False,
+        side="right", row=1, col=1,
+    )
+    figure.update_yaxes(
+        showgrid=False, zeroline=False, showticklabels=False,
+        row=2, col=1,
+    )
+    return figure
 
-if refresh: st_autorefresh(interval=60_000,key="idx_auto_refresh")
 
-# Top status bar
-left,right = st.columns([3,1])
-with left:
-    st.markdown('<span class="status-dot"></span><span style="font-size:.78rem;font-weight:700;color:#718078">INDONESIA EQUITY MARKET</span>',unsafe_allow_html=True)
-with right:
-    st.markdown(f'<div style="text-align:right;font-size:.78rem;color:#87928c;font-weight:600">{now().strftime("%A, %d %B %Y · %H:%M WIB")}</div>',unsafe_allow_html=True)
-
-if menu == "Ringkasan Pasar":
-    page_header("Market overview","Pasar hari ini","Pantau pergerakan indeks dan saham pilihan dalam satu tampilan.")
-    with st.spinner("Memuat data pasar..."):
-        daily = daily_data("^JKSE",period); intra = intraday_data("^JKSE"); q = price_summary(daily,intra)
-    if q:
-        change_text = f"{fmt(q['change'])} poin · {fmt(q['pct'])}%"
-        metric_card("IHSG · indikatif",fmt(q["price"]),change_text,pd.notna(q["pct"]) and q["pct"]>=0)
-        a,b,c = st.columns(3)
-        with a: metric_card("High hari ini",fmt(q["high"]))
-        with b: metric_card("Low hari ini",fmt(q["low"]))
-        with c: metric_card("Volume",fmt(q["volume"],0))
-        st.markdown(f'<div class="small-muted" style="margin:10px 2px 18px">Observasi terakhir: {ts_text(q["time"])} · {q["source"]}</div>',unsafe_allow_html=True)
-        st.markdown('<div class="panel-title">Pergerakan IHSG</div><div class="small-muted">Candlestick harian · SMA 20 dan SMA 50</div>',unsafe_allow_html=True)
-        if not daily.empty: st.plotly_chart(chart(daily,"^JKSE",420),use_container_width=True,config={"displayModeBar":False})
-        else: st.info("Grafik historis IHSG belum tersedia.")
-    else: st.error("Data IHSG tidak tersedia dari penyedia saat ini.")
-    st.markdown("## Saham yang dipantau")
-    st.markdown('<div class="subline" style="margin-top:-10px;margin-bottom:12px">Snapshot saham likuid dan emiten populer di Bursa Efek Indonesia.</div>',unsafe_allow_html=True)
-    rows=[]
-    with st.spinner("Mengambil snapshot saham..."):
-        for sym in WATCHLIST:
-            h=daily_data(sym,"5d"); i=intraday_data(sym); s=price_summary(h,i)
-            if s: rows.append({"Kode":sym.replace(".JK",""),"Emiten":NAMES.get(sym,sym),"Harga (Rp)":s["price"],"Perubahan":s["change"],"Perubahan (%)":s["pct"]})
-    if rows:
-        table=pd.DataFrame(rows).sort_values("Perubahan (%)",ascending=False,na_position="last")
-        st.dataframe(table,use_container_width=True,hide_index=True,height=440,column_config={"Kode":st.column_config.TextColumn(width="small"),"Emiten":st.column_config.TextColumn(width="large"),"Harga (Rp)":st.column_config.NumberColumn(format="Rp %.0f"),"Perubahan":st.column_config.NumberColumn(format="%+.0f"),"Perubahan (%)":st.column_config.NumberColumn(format="%+.2f%%")})
-    else: st.info("Snapshot saham belum tersedia. Coba segarkan data.")
-    st.caption("Catatan: harga dapat tertunda. Perubahan dihitung terhadap acuan penutupan sebelumnya jika tersedia.")
-
-elif menu == "Analisis Saham":
-    page_header("Equity research","Analisis saham","Bedah harga, momentum teknikal, fundamental, dan berita emiten.")
-    c1,c2=st.columns([2,3])
-    with c1: choice=st.selectbox("Pilih emiten",[x.replace(".JK","") for x in WATCHLIST]+["Kode lainnya"])
-    with c2:
-        if choice=="Kode lainnya": choice=st.text_input("Kode saham BEI","BBCA")
-        else: st.markdown('<div style="height:28px"></div>',unsafe_allow_html=True)
-    sym=symbol_of(choice); h=daily_data(sym,period); i=intraday_data(sym); info=company_info(sym); q=price_summary(h,i)
-    if h.empty or q is None: st.error("Data tidak tersedia. Periksa kode saham atau coba lagi.")
-    else:
-        company=info.get("longName",NAMES.get(sym,sym))
-        price_color = "#07845d" if q["pct"] >= 0 else "#c45151"
-        company_symbol = sym.replace(".JK", "")
-        sector = info.get("sector", "Sektor tidak tersedia")
-        price_text = fmt(q["price"], 0)
-        pct_text = fmt(q["pct"])
-        source_text = q["source"]
-        st.markdown(
-            f"""<div class="panel" style="margin:8px 0 18px"><div class="eyebrow">COMPANY PROFILE</div><div style="font-family:Manrope,sans-serif;font-size:1.45rem;font-weight:800;margin-top:5px">{company}</div><div class="small-muted">{company_symbol} · {sector} · Data {ts_text(q["time"])}</div><div style="font-family:Manrope,sans-serif;font-size:2rem;font-weight:800;margin-top:15px">Rp {price_text} <span style="font-size:.9rem;color:{price_color}">{pct_text}%</span></div><div class="small-muted">{source_text}</div></div>""",
-            unsafe_allow_html=True,
+def indicator_chart(frame: pd.DataFrame, height: int = 180) -> go.Figure:
+    data = indicators(frame).tail(100)
+    figure = go.Figure()
+    figure.add_trace(
+        go.Scatter(
+            x=data.index, y=data["RSI14"], name="RSI 14",
+            line=dict(color="#4779a8", width=1.8),
         )
-        a,b,c=st.columns(3)
-        with a: metric_card("Perubahan",f"{fmt(q['change'])}","vs. penutupan sebelumnya",q["change"]>=0)
-        with b: metric_card("Volume",fmt(q["volume"],0))
-        with c: metric_card("Rentang hari ini",f"{fmt(q['low'],0)} – {fmt(q['high'],0)}")
-        st.markdown("### Price action")
-        st.plotly_chart(chart(h,sym,450),use_container_width=True,config={"displayModeBar":False})
-        x=indicators(h).iloc[-1]
-        t1,t2,t3=st.tabs(["Teknikal","Fundamental","Berita emiten"])
-        with t1:
-            a,b,c,d=st.columns(4)
-            with a: metric_card("RSI · 14",fmt(x["RSI14"]))
-            with b: metric_card("MACD",fmt(x["MACD"]))
-            with c: metric_card("SMA · 20",fmt(x["SMA20"]))
-            with d: metric_card("SMA · 50",fmt(x["SMA50"]))
-            if pd.notna(x["RSI14"]):
-                label="Jenuh beli" if x["RSI14"]>=70 else ("Jenuh jual" if x["RSI14"]<=30 else "Zona netral")
-                st.info(f"RSI berada di {label.lower()} ({fmt(x['RSI14'])}). RSI bukan sinyal transaksi tunggal; kombinasikan dengan tren, volume, dan konteks fundamental.")
-            st.caption("Indikator dihitung dari harga historis harian.")
-        with t2:
-            ratios=[("Kapitalisasi pasar",info.get("marketCap"),"currency"),("PER",info.get("trailingPE"),"number"),("PBV",info.get("priceToBook"),"number"),("ROE",info.get("returnOnEquity"),"percent"),("DER",info.get("debtToEquity"),"number"),("EPS",info.get("trailingEps"),"currency"),("Dividend yield",info.get("dividendYield"),"percent")]
-            cols=st.columns(4)
-            for j,(label,val,kind) in enumerate(ratios):
-                value="—" if val is None else (f"Rp {fmt(val,0)}" if kind=="currency" else (f"{fmt(val*100)}%" if kind=="percent" else fmt(val)))
-                with cols[j%4]: metric_card(label,value)
-            st.warning("Data fundamental dari Yahoo Finance dapat kosong atau berbeda definisi. Cocokkan dengan laporan keuangan dan keterbukaan informasi emiten.")
-        with t3:
-            for item in news_items(sym.replace(".JK","")+" saham Indonesia",10):
-                st.markdown(f'<div class="panel" style="margin:8px 0"><a href="{item["link"]}" target="_blank" style="text-decoration:none;color:#23342b"><div class="news-title">{item["title"]}</div></a><div class="small-muted" style="margin-top:7px">{item["source"]} · {item["published"]}</div></div>',unsafe_allow_html=True)
-            if not news_items(sym.replace(".JK","")+" saham Indonesia",10): st.info("Belum ada berita yang tersedia.")
+    )
+    figure.add_hline(y=70, line_dash="dot", line_color="#d45b65", opacity=0.65)
+    figure.add_hline(y=30, line_dash="dot", line_color="#0b9670", opacity=0.65)
+    figure.update_layout(
+        height=height,
+        margin=dict(l=4, r=8, t=8, b=4),
+        template="plotly_white",
+        paper_bgcolor="#ffffff",
+        plot_bgcolor="#ffffff",
+        showlegend=False,
+        yaxis=dict(range=[0, 100], side="right", gridcolor="#f0f3f0"),
+        xaxis=dict(showgrid=False),
+        font=dict(family="DM Sans, sans-serif", color="#65736b", size=10),
+    )
+    return figure
 
-elif menu == "Watchlist":
-    page_header("Your market","Watchlist","Bangun daftar pantauan dan cek perubahan harga tanpa berpindah halaman.")
-    raw=st.text_input("Kode saham · pisahkan dengan koma","BBCA, BBRI, BMRI, TLKM, ANTM")
-    symbols=list(dict.fromkeys(symbol_of(x) for x in raw.split(",") if x.strip()))[:30]
-    rows=[]
+
+def section_title(title: str, caption: str | None = None) -> None:
+    st.subheader(title)
+    if caption:
+        st.caption(caption)
+
+
+def render_news(items: list[dict]) -> None:
+    if not items:
+        st.info("Belum ada berita untuk kata kunci ini.")
+        return
+    for item in items:
+        with st.container(border=True):
+            st.write(f"**{item['title']}**")
+            st.caption(f"{item['source']} · {item['published']}")
+            if item["link"]:
+                st.link_button("Baca artikel", item["link"])
+
+
+# Sidebar / navigation
+with st.sidebar:
+    st.markdown(
+        '<div class="idx-brand">IDX <span>INSIGHT</span></div>',
+        unsafe_allow_html=True,
+    )
+    st.caption("Market research workspace")
+    st.divider()
+    st.markdown('<div class="idx-kicker">Workspace</div>', unsafe_allow_html=True)
+    page = st.radio(
+        "Navigasi",
+        [
+            "Ringkasan pasar",
+            "Analisis saham",
+            "Watchlist",
+            "Berita pasar",
+            "Kalkulator portofolio",
+        ],
+        label_visibility="collapsed",
+    )
+    st.divider()
+    st.markdown('<div class="idx-kicker">Pengaturan</div>', unsafe_allow_html=True)
+    period_label = st.selectbox("Periode grafik", list(PERIODS.keys()), index=3)
+    selected_period = PERIODS[period_label]
+    auto_refresh = st.toggle("Perbarui otomatis · 60 dtk", value=True)
+    if st.button("Segarkan data", use_container_width=True):
+        st.cache_data.clear()
+        st.rerun()
+    st.divider()
+    st.caption("Sumber harga")
+    st.write("Yahoo Finance")
+    st.caption("Bukan feed resmi Bursa Efek Indonesia.")
+
+if auto_refresh:
+    st_autorefresh(interval=60_000, key="idx_insight_refresh")
+
+# Compact global header
+head_left, head_right = st.columns([3, 1])
+with head_left:
+    st.markdown(
+        '<span class="idx-kicker">INDONESIA EQUITY MARKET</span>',
+        unsafe_allow_html=True,
+    )
+with head_right:
+    st.markdown(
+        f'<div style="text-align:right;color:#74817a;font-size:.76rem;">{now().strftime("%d %B %Y · %H:%M WIB")}</div>',
+        unsafe_allow_html=True,
+    )
+
+# ── Market overview ────────────────────────────────────────────────────────
+if page == "Ringkasan pasar":
+    st.title("Ringkasan pasar")
+    st.caption("Gambaran IHSG dan saham pilihan dalam satu layar.")
+
+    with st.spinner("Mengambil data indeks..."):
+        index_daily = daily_data("^JKSE", selected_period)
+        index_intraday = intraday_data("^JKSE")
+        index_quote = price_summary(index_daily, index_intraday)
+
+    if index_quote:
+        change_delta = (
+            f"{fmt(index_quote['change'])}  ({fmt(index_quote['pct'])}%)"
+            if pd.notna(index_quote["pct"])
+            else None
+        )
+        with st.container(border=True):
+            left, right = st.columns([1.45, 2.2], gap="large")
+            with left:
+                st.caption("JAKARTA COMPOSITE INDEX · IHSG")
+                st.metric(
+                    "Harga terakhir",
+                    fmt(index_quote["price"], 2),
+                    delta=change_delta,
+                    delta_color="normal",
+                )
+                st.caption(f"Update: {ts_text(index_quote['time'])}")
+                st.caption(index_quote["source"])
+            with right:
+                m1, m2, m3 = st.columns(3)
+                m1.metric("Tertinggi", fmt(index_quote["high"], 2))
+                m2.metric("Terendah", fmt(index_quote["low"], 2))
+                m3.metric("Volume", fmt(index_quote["volume"], 0))
+
+        snapshot = market_snapshot(tuple(WATCHLIST))
+        chart_col, mover_col = st.columns([2.1, 1], gap="large")
+
+        with chart_col:
+            with st.container(border=True):
+                section_title("Pergerakan IHSG", f"Grafik harian · SMA 20 / SMA 50 · Volume · {period_label}")
+                if not index_daily.empty:
+                    st.plotly_chart(
+                        price_chart(index_daily, 430),
+                        use_container_width=True,
+                        config={"displayModeBar": False, "scrollZoom": False},
+                    )
+                else:
+                    st.info("Grafik historis belum tersedia.")
+
+        with mover_col:
+            with st.container(border=True):
+                section_title("Market movers", "Perubahan harian saham dalam watchlist.")
+                if not snapshot.empty:
+                    movers = snapshot.dropna(subset=["Perubahan (%)"]).sort_values(
+                        "Perubahan (%)", ascending=False
+                    )
+                    st.markdown("**Top gainers**")
+                    if movers.empty:
+                        st.caption("Data perubahan belum tersedia.")
+                    else:
+                        for _, row in movers.head(4).iterrows():
+                            a, b = st.columns([1.25, 1])
+                            a.markdown(f"**{row['Kode']}**")
+                            b.markdown(
+                                f"<div style='text-align:right;color:#07845d;font-weight:700'>{fmt(row['Perubahan (%)'])}%</div>",
+                                unsafe_allow_html=True,
+                            )
+                    st.divider()
+                    st.markdown("**Top losers**")
+                    for _, row in movers.tail(4).sort_values("Perubahan (%)").iterrows():
+                        a, b = st.columns([1.25, 1])
+                        a.markdown(f"**{row['Kode']}**")
+                        b.markdown(
+                            f"<div style='text-align:right;color:#c6535c;font-weight:700'>{fmt(row['Perubahan (%)'])}%</div>",
+                            unsafe_allow_html=True,
+                        )
+                else:
+                    st.info("Snapshot saham belum tersedia.")
+
+        section_title("Saham pilihan", "Daftar emiten yang dipantau. Pilih kolom untuk mengurutkan data.")
+        if not snapshot.empty:
+            display = snapshot.drop(columns=["Waktu"]).sort_values(
+                "Perubahan (%)", ascending=False, na_position="last"
+            )
+            st.dataframe(
+                display,
+                use_container_width=True,
+                hide_index=True,
+                height=430,
+                column_config={
+                    "Kode": st.column_config.TextColumn(width="small"),
+                    "Emiten": st.column_config.TextColumn(width="large"),
+                    "Harga": st.column_config.NumberColumn("Harga (Rp)", format="Rp %.0f"),
+                    "Perubahan": st.column_config.NumberColumn("Perubahan (Rp)", format="%+.0f"),
+                    "Perubahan (%)": st.column_config.NumberColumn(format="%+.2f%%"),
+                },
+            )
+        else:
+            st.info("Data saham pilihan belum tersedia.")
+    else:
+        st.error("Data IHSG belum tersedia dari penyedia saat ini. Coba segarkan data.")
+
+# ── Stock analysis ─────────────────────────────────────────────────────────
+elif page == "Analisis saham":
+    st.title("Analisis saham")
+    st.caption("Harga, tren, momentum, fundamental, dan berita untuk satu emiten.")
+
+    select_col, custom_col = st.columns([1, 1.6], gap="medium")
+    with select_col:
+        selected_symbol = st.selectbox(
+            "Pilih emiten",
+            [symbol.replace(".JK", "") for symbol in WATCHLIST] + ["Kode lainnya"],
+        )
+    with custom_col:
+        if selected_symbol == "Kode lainnya":
+            custom_symbol = st.text_input("Kode saham BEI", "BBCA")
+        else:
+            custom_symbol = selected_symbol
+
+    symbol = symbol_of(custom_symbol)
+    with st.spinner(f"Mengambil data {symbol.replace('.JK', '')}..."):
+        history = daily_data(symbol, selected_period)
+        intraday = intraday_data(symbol)
+        quote = price_summary(history, intraday)
+        info = company_info(symbol)
+
+    if history.empty or quote is None:
+        st.error("Data saham tidak ditemukan. Periksa kode saham yang dimasukkan.")
+    else:
+        company_name = info.get("longName", NAMES.get(symbol, symbol))
+        sector = info.get("sector", "Sektor tidak tersedia")
+        delta_text = (
+            f"{fmt(quote['change'])}  ({fmt(quote['pct'])}%)"
+            if pd.notna(quote["pct"])
+            else None
+        )
+        with st.container(border=True):
+            st.caption(f"{symbol.replace('.JK', '')} · {sector}")
+            st.subheader(company_name)
+            p1, p2, p3 = st.columns([1.3, 1, 1])
+            p1.metric("Harga terakhir", rupiah(quote["price"]), delta=delta_text)
+            p2.metric("Volume", fmt(quote["volume"], 0))
+            p3.metric("Rentang hari ini", f"{fmt(quote['low'], 0)} – {fmt(quote['high'], 0)}")
+            st.caption(f"Observasi {ts_text(quote['time'])} · {quote['source']}")
+
+        with st.container(border=True):
+            section_title("Grafik harga", f"Candlestick, SMA 20 / 50, dan volume · {period_label}")
+            st.plotly_chart(
+                price_chart(history, 450),
+                use_container_width=True,
+                config={"displayModeBar": False, "scrollZoom": False},
+            )
+
+        technical_tab, fundamental_tab, news_tab = st.tabs(
+            ["Teknikal", "Fundamental", "Berita emiten"]
+        )
+
+        with technical_tab:
+            latest = indicators(history).iloc[-1]
+            c1, c2, c3, c4 = st.columns(4)
+            c1.metric("RSI 14", fmt(latest["RSI14"]))
+            c2.metric("MACD", fmt(latest["MACD"]))
+            c3.metric("SMA 20", rupiah(latest["SMA20"]))
+            c4.metric("SMA 50", rupiah(latest["SMA50"]))
+            st.markdown("**Relative Strength Index**")
+            st.plotly_chart(
+                indicator_chart(history),
+                use_container_width=True,
+                config={"displayModeBar": False},
+            )
+            if pd.notna(latest["RSI14"]):
+                if latest["RSI14"] >= 70:
+                    st.warning("RSI berada di atas 70. Momentum masuk area jenuh beli; ini bukan sinyal jual otomatis.")
+                elif latest["RSI14"] <= 30:
+                    st.info("RSI berada di bawah 30. Momentum masuk area jenuh jual; ini bukan sinyal beli otomatis.")
+                else:
+                    st.caption("RSI berada di area netral. Baca bersama tren harga dan volume.")
+            st.caption("Semua indikator dihitung dari harga historis harian.")
+
+        with fundamental_tab:
+            fundamentals = [
+                ("Kapitalisasi pasar", info.get("marketCap"), "money"),
+                ("PER", info.get("trailingPE"), "number"),
+                ("PBV", info.get("priceToBook"), "number"),
+                ("ROE", info.get("returnOnEquity"), "percent"),
+                ("DER", info.get("debtToEquity"), "number"),
+                ("EPS", info.get("trailingEps"), "money"),
+                ("Dividend yield", info.get("dividendYield"), "percent"),
+            ]
+            rows = []
+            for label, value, kind in fundamentals:
+                if value is None:
+                    formatted = "—"
+                elif kind == "money":
+                    formatted = rupiah(value)
+                elif kind == "percent":
+                    formatted = f"{fmt(float(value) * 100)}%"
+                else:
+                    formatted = fmt(value)
+                rows.append({"Metrik": label, "Nilai": formatted})
+            st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+            st.caption(
+                "Rasio dapat kosong, tertunda, atau berbeda definisi. Verifikasi dengan laporan keuangan dan keterbukaan informasi emiten."
+            )
+
+        with news_tab:
+            render_news(news_items(f"{symbol.replace('.JK', '')} saham Indonesia", 10))
+
+# ── Watchlist ───────────────────────────────────────────────────────────────
+elif page == "Watchlist":
+    st.title("Watchlist")
+    st.caption("Pantau daftar saham yang ingin kamu ikuti.")
+
+    default_codes = "BBCA, BBRI, BMRI, TLKM, ANTM"
+    codes = st.text_input(
+        "Kode saham, pisahkan dengan koma",
+        value=st.session_state.get("watchlist_codes", default_codes),
+        key="watchlist_input",
+        help="Contoh: BBCA, BBRI, TLKM, ANTM",
+    )
+    st.session_state["watchlist_codes"] = codes
+    symbols = tuple(dict.fromkeys(
+        symbol_of(item) for item in codes.split(",") if item.strip()
+    ))[:30]
+
     with st.spinner("Memuat watchlist..."):
-        for sym in symbols:
-            h=daily_data(sym,"5d"); i=intraday_data(sym); q=price_summary(h,i)
-            if q: rows.append({"Kode":sym.replace(".JK",""),"Harga (Rp)":q["price"],"Perubahan (Rp)":q["change"],"Perubahan (%)":q["pct"],"Update":ts_text(q["time"])})
-    if rows:
-        st.dataframe(pd.DataFrame(rows),use_container_width=True,hide_index=True,height=min(650,90+len(rows)*42),column_config={"Harga (Rp)":st.column_config.NumberColumn(format="Rp %.0f"),"Perubahan (Rp)":st.column_config.NumberColumn(format="%+.0f"),"Perubahan (%)":st.column_config.NumberColumn(format="%+.2f%%")})
-    else: st.info("Tidak ada data yang cocok dengan kode saham tersebut.")
+        snapshot = market_snapshot(symbols)
 
-elif menu == "Berita":
-    page_header("Market pulse","Berita pasar","Ikuti perkembangan IHSG, emiten, kebijakan, dan sentimen pasar.")
-    query=st.text_input("Topik atau emiten","IHSG saham Indonesia BEI emiten")
-    items=news_items(query,25)
-    if items:
-        for item in items:
-            st.markdown(f'<div class="panel" style="margin:9px 0"><a href="{item["link"]}" target="_blank" style="text-decoration:none"><div class="news-title">{item["title"]}</div></a><div class="small-muted" style="margin-top:8px">{item["source"]} · {item["published"]}</div></div>',unsafe_allow_html=True)
-    else: st.info("Berita tidak ditemukan untuk kata kunci tersebut.")
+    if not snapshot.empty:
+        st.dataframe(
+            snapshot,
+            use_container_width=True,
+            hide_index=True,
+            height=min(680, 90 + len(snapshot) * 38),
+            column_config={
+                "Kode": st.column_config.TextColumn(width="small"),
+                "Emiten": st.column_config.TextColumn(width="large"),
+                "Harga": st.column_config.NumberColumn("Harga (Rp)", format="Rp %.0f"),
+                "Perubahan": st.column_config.NumberColumn("Perubahan (Rp)", format="%+.0f"),
+                "Perubahan (%)": st.column_config.NumberColumn(format="%+.2f%%"),
+            },
+        )
+        st.download_button(
+            "Unduh watchlist CSV",
+            snapshot.to_csv(index=False).encode("utf-8"),
+            file_name="idx-insight-watchlist.csv",
+            mime="text/csv",
+        )
+    else:
+        st.info("Tidak ada data untuk kode saham tersebut.")
 
-elif menu == "Kalkulator Portofolio":
-    page_header("Portfolio tools","Kalkulator portofolio","Hitung nilai pasar dan estimasi untung/rugi posisi saham.")
+# ── News ───────────────────────────────────────────────────────────────────
+elif page == "Berita pasar":
+    st.title("Berita pasar")
+    st.caption("Cari headline pasar, emiten, dan kebijakan ekonomi.")
+
+    query_col, _ = st.columns([2, 1])
+    with query_col:
+        query = st.text_input("Topik pencarian", "IHSG saham Indonesia BEI emiten")
+    render_news(news_items(query, 25))
+
+# ── Portfolio calculator ───────────────────────────────────────────────────
+elif page == "Kalkulator portofolio":
+    st.title("Kalkulator portofolio")
+    st.caption("Hitung nilai posisi dan estimasi untung atau rugi berdasarkan harga terakhir.")
+
     with st.container(border=True):
-        c1,c2,c3=st.columns(3)
-        with c1: ticker=st.text_input("Kode saham","BBCA")
-        with c2: avg=st.number_input("Harga beli rata-rata (Rp)",min_value=0.0,value=9000.0,step=10.0)
-        with c3: lots=st.number_input("Jumlah lot",min_value=0,value=10,step=1)
-        if st.button("Hitung posisi",type="primary",use_container_width=True):
-            sym=symbol_of(ticker); q=price_summary(daily_data(sym,"5d"),intraday_data(sym))
-            if not q: st.error("Harga saham tidak tersedia.")
-            else:
-                shares=int(lots)*100; cost=avg*shares; value=q["price"]*shares; pnl=value-cost
-                st.markdown("### Ringkasan posisi")
-                a,b,c=st.columns(3)
-                with a: metric_card("Nilai pasar",f"Rp {fmt(value,0)}")
-                with b: metric_card("Modal awal",f"Rp {fmt(cost,0)}")
-                with c: metric_card("Estimasi P/L",f"Rp {fmt(pnl,0)}",f"{fmt(pnl/cost*100 if cost else 0)}%",pnl>=0)
-                st.caption(f"Harga referensi Rp {fmt(q['price'],0)} · {q['source']}. Belum termasuk biaya broker, pajak, dan aksi korporasi.")
+        with st.form("portfolio_calculator"):
+            c1, c2, c3 = st.columns(3)
+            with c1:
+                ticker = st.text_input("Kode saham", "BBCA")
+            with c2:
+                average_price = st.number_input(
+                    "Harga beli rata-rata (Rp)", min_value=0.0,
+                    value=9000.0, step=10.0,
+                )
+            with c3:
+                lots = st.number_input(
+                    "Jumlah lot", min_value=0, value=10, step=1,
+                )
+            submitted = st.form_submit_button("Hitung posisi", type="primary")
 
-st.markdown("---")
-st.markdown('<div class="small-muted">IDX INSIGHT · BETA · Alat bantu riset, bukan rekomendasi beli atau jual. Data harga menggunakan Yahoo Finance/yfinance, bukan feed resmi BEI; data intraday dapat tertunda atau tidak tersedia. Verifikasi informasi material melalui Bursa Efek Indonesia dan laporan resmi emiten.</div>',unsafe_allow_html=True)
+    if submitted:
+        if average_price <= 0 or lots <= 0:
+            st.warning("Masukkan harga beli dan jumlah lot yang lebih besar dari nol.")
+        else:
+            symbol = symbol_of(ticker)
+            with st.spinner("Mengambil harga terakhir..."):
+                quote = price_summary(daily_data(symbol, "5d"), intraday_data(symbol))
+            if quote is None:
+                st.error("Harga tidak tersedia untuk kode saham tersebut.")
+            else:
+                shares = int(lots) * 100
+                capital = average_price * shares
+                market_value = quote["price"] * shares
+                profit_loss = market_value - capital
+                percentage = profit_loss / capital * 100 if capital else 0
+                st.divider()
+                st.subheader(f"Hasil perhitungan · {symbol.replace('.JK', '')}")
+                a, b, c = st.columns(3)
+                a.metric("Nilai pasar", rupiah(market_value))
+                b.metric("Modal awal", rupiah(capital))
+                c.metric(
+                    "Estimasi P/L",
+                    rupiah(profit_loss),
+                    delta=f"{fmt(percentage)}%",
+                    delta_color="normal",
+                )
+                st.caption(
+                    f"Harga referensi {rupiah(quote['price'])} · {quote['source']}. "
+                    "Belum termasuk biaya broker, pajak, dan aksi korporasi."
+                )
+
+st.divider()
+st.caption(
+    "IDX Insight adalah alat bantu riset, bukan rekomendasi beli atau jual. "
+    "Data harga berasal dari Yahoo Finance/yfinance, bukan feed resmi BEI. "
+    "Harga intraday dapat tertunda atau tidak tersedia. Verifikasi informasi material "
+    "melalui Bursa Efek Indonesia dan laporan resmi emiten."
+)
