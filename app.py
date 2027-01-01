@@ -227,7 +227,16 @@ elif menu == "Analisis Saham":
     if h.empty or q is None: st.error("Data tidak tersedia. Periksa kode saham atau coba lagi.")
     else:
         company=info.get("longName",NAMES.get(sym,sym))
-        st.markdown(f'<div class="panel" style="margin:8px 0 18px"><div class="eyebrow">COMPANY PROFILE</div><div style="font-family:Manrope,sans-serif;font-size:1.45rem;font-weight:800;margin-top:5px">{company}</div><div class="small-muted">{sym.replace(".JK","")} · {info.get("sector","Sektor tidak tersedia")} · Data {ts_text(q["time"])}</div><div style="font-family:Manrope,sans-serif;font-size:2rem;font-weight:800;margin-top:15px">Rp {fmt(q["price"],0)} <span style="font-size:.9rem;color:{'#07845d' if q['pct']>=0 else '#c45151'}">{fmt(q["pct"])}%</span></div><div class="small-muted">{q["source"]}</div></div>',unsafe_allow_html=True)
+        price_color = "#07845d" if q["pct"] >= 0 else "#c45151"
+        company_symbol = sym.replace(".JK", "")
+        sector = info.get("sector", "Sektor tidak tersedia")
+        price_text = fmt(q["price"], 0)
+        pct_text = fmt(q["pct"])
+        source_text = q["source"]
+        st.markdown(
+            f"""<div class="panel" style="margin:8px 0 18px"><div class="eyebrow">COMPANY PROFILE</div><div style="font-family:Manrope,sans-serif;font-size:1.45rem;font-weight:800;margin-top:5px">{company}</div><div class="small-muted">{company_symbol} · {sector} · Data {ts_text(q["time"])}</div><div style="font-family:Manrope,sans-serif;font-size:2rem;font-weight:800;margin-top:15px">Rp {price_text} <span style="font-size:.9rem;color:{price_color}">{pct_text}%</span></div><div class="small-muted">{source_text}</div></div>""",
+            unsafe_allow_html=True,
+        )
         a,b,c=st.columns(3)
         with a: metric_card("Perubahan",f"{fmt(q['change'])}","vs. penutupan sebelumnya",q["change"]>=0)
         with b: metric_card("Volume",fmt(q["volume"],0))
